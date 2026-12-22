@@ -278,7 +278,7 @@ export const fetchPayoutEvents = async () => {
 }
 
 // Update a transaction in the Payout Events sheet via Google Apps Script Web App
-const APPS_SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbyM25IXQTm59kyrZaT708b0s-jT0wIyp2TTYhPmax3ej9H5ck1kD2_LguE6wbrrp8w/exec'
+const APPS_SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbwcQQ8bPruw8NxmFNWV13FFhR3Ep0_6JyBcSh6wuA4TwTTLDZyYF5E2pDphaAqCX08/exec'
 
 export const updatePayoutEvent = async (historyKeyId, updates) => {
   try {
