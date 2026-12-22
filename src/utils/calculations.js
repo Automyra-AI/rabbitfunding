@@ -79,7 +79,7 @@ export const calculateStats = (deals, payoutEvents) => {
   ).length
 
   // Total payments from payout events
-  const totalPaymentsCount = payoutEvents ? payoutEvents.length : 0
+  const totalPaymentsCount = payoutEvents ? payoutEvents.filter(e => !e.isScheduled).length : 0
 
   return {
     // MCA Core Metrics
@@ -233,10 +233,53 @@ export const getProgressBarClass = (percentage) => {
  * Processes settled debits in chronological order per client.
  * Returns { verifiedDeals, verifiedEvents }
  */
+/**
+ * Link each payout event to its deal when the client NAME doesn't match.
+ *
+ * Actum often spells the customer differently from the Deals sheet
+ * (e.g. "AMERICAN DOCK AND DREDGE" vs "American Dock and Dredge, LLC"), and every
+ * screen joins events to deals by exact name, so those transactions silently
+ * dropped out of the deal. The event's Consumer Unique ID (Payout Events col D) is
+ * the deal's Actum Merchant ID (Deals col E), so use that as the fallback key.
+ *
+ * - Events whose name already matches a deal are left exactly as they are.
+ * - Otherwise, if the Consumer Unique ID belongs to exactly ONE deal, the event's
+ *   client name is set to that deal's name (the sheet's original name is kept in
+ *   original_client_name). If it matches none or several deals, nothing changes.
+ */
+export const linkEventsToDeals = (deals, payoutEvents) => {
+  const norm = (s) => String(s || '').toLowerCase().trim()
+
+  const dealNames = new Set()
+  const dealsByMerchant = new Map()
+  deals.forEach(deal => {
+    if (norm(deal.client_name)) dealNames.add(norm(deal.client_name))
+    if (norm(deal.qbo_customer_name)) dealNames.add(norm(deal.qbo_customer_name))
+    const merchantId = norm(deal.actum_merchant_id)
+    if (merchantId) dealsByMerchant.set(merchantId, [...(dealsByMerchant.get(merchantId) || []), deal])
+  })
+
+  return payoutEvents.map(event => {
+    if (dealNames.has(norm(event.client_name))) return event
+    const matches = dealsByMerchant.get(norm(event.consumer_unique_id)) || []
+    if (matches.length !== 1) return event
+    const dealName = matches[0].client_name || matches[0].qbo_customer_name
+    return {
+      ...event,
+      client_name: dealName,
+      client: dealName,
+      original_client_name: event.client_name,
+      linked_by: 'actum_merchant_id'
+    }
+  })
+}
+
 export const applyWaterfallVerification = (deals, payoutEvents) => {
   // Group events by client key (lowercase trimmed)
+  // Scheduled ("Future Initial Billing") rows are not payments → never in the waterfall
   const eventsByClient = {}
   payoutEvents.forEach(event => {
+    if (event.isScheduled) return
     const key = (event.client_name || event.client || '').toLowerCase().trim()
     if (!key) return
     if (!eventsByClient[key]) eventsByClient[key] = []
