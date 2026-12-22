@@ -39,6 +39,7 @@ const LedgerFilters = ({
             <option value="pending">Pending (Debit)</option>
             <option value="settled">Settled (Cleared)</option>
             <option value="returned">Returned</option>
+            <option value="scheduled">Scheduled (Future Billing)</option>
           </select>
         </div>
 

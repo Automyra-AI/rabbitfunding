@@ -27,7 +27,7 @@ const Ledger = () => {
     payoutEvents.forEach(event => {
       const key = (event.client_name || '').toLowerCase().trim()
       if (!clientAvgPayment[key]) clientAvgPayment[key] = { total: 0, count: 0 }
-      if (event.amount > 0) {
+      if (event.amount > 0 && !event.isScheduled) {
         clientAvgPayment[key].total += event.amount
         clientAvgPayment[key].count += 1
       }
@@ -57,6 +57,7 @@ const Ledger = () => {
         amount: event.amount || 0,
         description: event.match_method || 'Payment',
         client: event.client_name,
+        originalClient: event.original_client_name || '',
         principalApplied: event.principal_applied || 0,
         feeApplied: event.fee_applied || 0,
         matchMethod: event.match_method || '',
@@ -65,6 +66,7 @@ const Ledger = () => {
         isPending: event.isPending || false,
         isSettled: event.isSettled || false,
         isReturned: event.isReturned || false,
+        isScheduled: event.isScheduled || false,
         paymentStatus: event.paymentStatus || 'unknown',
         settlementDate: event.settlementDate || '',
         returnDate: event.returnDate || '',
@@ -89,7 +91,8 @@ const Ledger = () => {
     const oldestFirst = [...transactions].reverse()
     let balance = 0
     const withBalance = oldestFirst.map(t => {
-      balance += t.amount
+      // Scheduled ("Future Initial Billing") rows are not money received
+      if (!t.isScheduled) balance += t.amount
       return { ...t, balance }
     })
     return withBalance.reverse()
@@ -102,7 +105,8 @@ const Ledger = () => {
     if (searchQuery.trim()) {
       const query = searchQuery.toLowerCase().trim()
       filtered = filtered.filter(t =>
-        t.client?.toLowerCase().includes(query)
+        t.client?.toLowerCase().includes(query) ||
+        t.originalClient?.toLowerCase().includes(query)
       )
     }
 
@@ -114,6 +118,8 @@ const Ledger = () => {
         filtered = filtered.filter(t => t.isSettled)
       } else if (statusFilter === 'returned') {
         filtered = filtered.filter(t => t.isReturned)
+      } else if (statusFilter === 'scheduled') {
+        filtered = filtered.filter(t => t.isScheduled)
       }
     }
 
@@ -166,7 +172,7 @@ const Ledger = () => {
       ...filteredTransactions.map(t => [
         formatDateForCSV(t.date),
         `"${t.client}"`,
-        t.isReturned ? 'Return' : (t.isPending ? 'Pending' : (t.isSettled ? 'Settled' : '-')),
+        t.isReturned ? 'Return' : (t.isPending ? 'Pending' : (t.isSettled ? 'Settled' : (t.isScheduled ? 'Scheduled' : '-'))),
         t.principalApplied,
         t.feeApplied,
         t.amount,

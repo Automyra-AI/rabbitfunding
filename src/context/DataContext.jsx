@@ -1,6 +1,6 @@
 import { createContext, useContext, useState, useEffect } from 'react'
 import { fetchDealsData, fetchPayoutEvents } from '../services/googleSheets'
-import { calculateStats, applyWaterfallVerification } from '../utils/calculations'
+import { calculateStats, applyWaterfallVerification, linkEventsToDeals } from '../utils/calculations'
 
 const DataContext = createContext()
 
@@ -32,7 +32,9 @@ export const DataProvider = ({ children }) => {
 
       // Apply waterfall verification: independently calculate principal/fee
       // from raw Check Debit transactions instead of trusting sheet values
-      const { verifiedDeals, verifiedEvents } = applyWaterfallVerification(dealsData, eventsData)
+      // First link events whose client name differs from the deal's (matched by Actum ID)
+      const linkedEvents = linkEventsToDeals(dealsData, eventsData)
+      const { verifiedDeals, verifiedEvents } = applyWaterfallVerification(dealsData, linkedEvents)
 
       console.log('✅ Waterfall verification applied:')
       verifiedDeals.forEach(d => {
