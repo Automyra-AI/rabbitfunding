@@ -215,14 +215,6 @@ export const fetchPayoutEvents = async () => {
         // If this row has a Reference Key ID, it's a settlement/return confirmation → skip it
         if (referenceKeyId) return null
 
-        // "Future Initial Billing" rows are Actum's notice that a billing has been
-        // SCHEDULED — no money has moved. The real charge arrives later as its own
-        // Debit row (new History Key ID) and gets its own Settlement. Keeping the
-        // notice would show a phantom Pending payment that never settles and
-        // duplicates the real debit in the Ledger.
-        const transactionType = (row[15] || '').toLowerCase().trim()
-        if (transactionType.startsWith('future')) return null
-
         const historyKeyId = (row[0] || '').trim()
 
         // A Return confirmation takes precedence over a Settlement one
@@ -239,6 +231,13 @@ export const fetchPayoutEvents = async () => {
 
         const isReturnedFinal = isReturnedByMatch || isReturnedByOverride
         const isSettledFinal = (isSettledByMatch || isSettledByOverride) && !isReturnedFinal
+
+        // "Future Initial Billing" rows are Actum's notice that a billing has been
+        // SCHEDULED — no money has moved. The real charge arrives later as its own
+        // Debit row (new History Key ID) with its own Settlement. Show the notice as
+        // "Scheduled" — never Pending, and never counted toward Paid or any totals.
+        const isFutureType = (row[15] || '').toLowerCase().trim().startsWith('future')
+        const isScheduled = isFutureType && !isSettledFinal && !isReturnedFinal
 
         return {
           id: index + 1,
@@ -260,10 +259,11 @@ export const fetchPayoutEvents = async () => {
           transaction_type: row[15] || '',
           reference_key_id: '',
 
-          isPending: !isSettledFinal && !isReturnedFinal,
+          isPending: !isSettledFinal && !isReturnedFinal && !isScheduled,
           isSettled: isSettledFinal,
           isReturned: isReturnedFinal,
-          paymentStatus: isReturnedFinal ? 'returned' : (isSettledFinal ? 'settled' : 'pending'),
+          isScheduled,
+          paymentStatus: isReturnedFinal ? 'returned' : (isSettledFinal ? 'settled' : (isScheduled ? 'scheduled' : 'pending')),
           settlementDate: settlementDate || '',
           returnDate: returnDate || '',
 
@@ -277,7 +277,7 @@ export const fetchPayoutEvents = async () => {
       })
       .filter(event => event !== null)
 
-    console.log(`✅ Payout events: ${events.length}, Settled: ${events.filter(e => e.isSettled).length}, Pending: ${events.filter(e => e.isPending).length}, Returned: ${events.filter(e => e.isReturned).length}`)
+    console.log(`✅ Payout events: ${events.length}, Settled: ${events.filter(e => e.isSettled).length}, Pending: ${events.filter(e => e.isPending).length}, Returned: ${events.filter(e => e.isReturned).length}, Scheduled: ${events.filter(e => e.isScheduled).length}`)
     return events
   } catch (error) {
     console.error('Error fetching payout events from Google Sheets:', error)

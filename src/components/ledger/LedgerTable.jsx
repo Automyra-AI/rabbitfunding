@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { CheckCircle, AlertCircle, Clock, BadgeCheck, CalendarCheck, Undo2 } from 'lucide-react'
+import { CheckCircle, AlertCircle, Clock, BadgeCheck, CalendarCheck, CalendarClock, Undo2 } from 'lucide-react'
 import { formatCurrency, formatDate } from '../../utils/calculations'
 
 const formatCompletionDate = (date) => {
@@ -26,6 +26,9 @@ const LedgerTable = ({ transactions, onRowClick }) => {
     }
     if (transaction.isSettled) {
       return 'bg-green-50/50 border-l-4 border-l-green-400'
+    }
+    if (transaction.isScheduled) {
+      return 'bg-sky-50/40 border-l-4 border-l-sky-300'
     }
     // Default - no transaction type specified
     return 'border-l-4 border-l-gray-200'
@@ -54,6 +57,17 @@ const LedgerTable = ({ transactions, onRowClick }) => {
         <span className="inline-flex items-center px-1.5 py-0.5 rounded-full text-xs font-medium bg-green-100 text-green-800">
           <BadgeCheck className="h-3 w-3 mr-0.5 flex-shrink-0" />
           <span className="hidden sm:inline">Settled</span>
+        </span>
+      )
+    }
+    if (transaction.isScheduled) {
+      return (
+        <span
+          className="inline-flex items-center px-1.5 py-0.5 rounded-full text-xs font-medium bg-sky-100 text-sky-800"
+          title="Future Initial Billing — scheduled by Actum, no money moved yet. Not counted in totals."
+        >
+          <CalendarClock className="h-3 w-3 mr-0.5 flex-shrink-0" />
+          <span className="hidden sm:inline">Scheduled</span>
         </span>
       )
     }
@@ -99,7 +113,7 @@ const LedgerTable = ({ transactions, onRowClick }) => {
                   </td>
                   <td className="px-2 py-2 text-xs text-gray-600 whitespace-nowrap">{formatDate(transaction.date)}</td>
                   <td className="px-2 py-2 text-xs font-medium text-gray-900">
-                    <span className="block truncate max-w-[120px] sm:max-w-[180px]">{transaction.client}</span>
+                    <span className="block truncate max-w-[120px] sm:max-w-[180px]" title={transaction.originalClient ? `In sheet as: ${transaction.originalClient}` : transaction.client}>{transaction.client}</span>
                   </td>
                   <td className="px-2 py-2 text-center">{getStatusBadge(transaction)}</td>
                   <td className="px-2 py-2 text-xs text-right font-medium text-orange-600 whitespace-nowrap">{formatCurrency(transaction.amount)}</td>

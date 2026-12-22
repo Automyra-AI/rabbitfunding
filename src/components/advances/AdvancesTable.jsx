@@ -39,8 +39,10 @@ const AdvancesTable = ({ deals, payoutEvents, visibleColumns }) => {
       const paidBackPercent = totalPayback > 0 ? (amountPaid / totalPayback) * 100 : 0
 
       const dealPayments = payoutEvents.filter(
-        event => event.client_name?.toLowerCase() === deal.qbo_customer_name?.toLowerCase() ||
-                 event.client_name?.toLowerCase() === deal.client_name?.toLowerCase()
+        event => !event.isScheduled && (
+          event.client_name?.toLowerCase() === deal.qbo_customer_name?.toLowerCase() ||
+          event.client_name?.toLowerCase() === deal.client_name?.toLowerCase()
+        )
       )
       const paymentCount = dealPayments.length
 
