@@ -278,7 +278,7 @@ export const fetchPayoutEvents = async () => {
 }
 
 // Update a transaction in the Payout Events sheet via Google Apps Script Web App
-const APPS_SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbyM25IXQTm59kyrZaT708b0s-jT0wIyp2TTYhPmax3ej9H5ck1kD2_LguE6wbrrp8w/exec'
+const APPS_SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbwcQQ8bPruw8NxmFNWV13FFhR3Ep0_6JyBcSh6wuA4TwTTLDZyYF5E2pDphaAqCX08/exec'
 
 export const updatePayoutEvent = async (historyKeyId, updates) => {
   try {
@@ -347,6 +347,47 @@ export const markDealAsPaid = async (deal, payment) => {
     return { success: true, historyKeyId }
   } catch (error) {
     console.error('Error marking deal as paid:', error)
+    throw error
+  }
+}
+
+// Record a PARTIAL manual payment (Zelle / Wire / Check / Cash) toward a deal.
+// Unlike markDealAsPaid, this never changes the deal's Status and never applies a
+// discount — it only appends one settled manual row to Payout Events. The waterfall
+// (applyWaterfallVerification) then counts it toward Paid / Balance on the next fetch,
+// and flips the deal to PaidOff by itself once total paid reaches the payback.
+export const recordPartialPayment = async (deal, payment) => {
+  try {
+    const historyKeyId = `MANUAL-${Date.now()}`
+    const payload = {
+      action: 'recordPartialPayment',
+      historyKeyId,
+      deal: {
+        qbo_customer_id: deal.qbo_customer_id || '',
+        qbo_customer_name: deal.qbo_customer_name || '',
+        client_name: deal.client_name || '',
+        contract_id: deal.contract_id || '',
+        deal_id: deal.deal_id || '',
+        actum_merchant_id: deal.actum_merchant_id || ''
+      },
+      payment: {
+        amount: Number(payment.amount) || 0,
+        method: payment.method || 'Zelle',
+        note: payment.note || '',
+        date: payment.date || new Date().toISOString().slice(0, 10)
+      }
+    }
+
+    await fetch(APPS_SCRIPT_URL, {
+      method: 'POST',
+      mode: 'no-cors',
+      headers: { 'Content-Type': 'text/plain' },
+      body: JSON.stringify(payload)
+    })
+
+    return { success: true, historyKeyId }
+  } catch (error) {
+    console.error('Error recording partial payment:', error)
     throw error
   }
 }
