@@ -215,6 +215,14 @@ export const fetchPayoutEvents = async () => {
         // If this row has a Reference Key ID, it's a settlement/return confirmation → skip it
         if (referenceKeyId) return null
 
+        // "Future Initial Billing" rows are Actum's notice that a billing has been
+        // SCHEDULED — no money has moved. The real charge arrives later as its own
+        // Debit row (new History Key ID) and gets its own Settlement. Keeping the
+        // notice would show a phantom Pending payment that never settles and
+        // duplicates the real debit in the Ledger.
+        const transactionType = (row[15] || '').toLowerCase().trim()
+        if (transactionType.startsWith('future')) return null
+
         const historyKeyId = (row[0] || '').trim()
 
         // A Return confirmation takes precedence over a Settlement one
