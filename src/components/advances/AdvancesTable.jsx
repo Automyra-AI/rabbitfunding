@@ -6,6 +6,7 @@ import { useData } from '../../context/DataContext'
 import DealActionsMenu from './DealActionsMenu'
 import EditDealModal from './EditDealModal'
 import MarkAsPaidModal from './MarkAsPaidModal'
+import RecordPaymentModal from './RecordPaymentModal'
 import DeleteDealModal from './DeleteDealModal'
 
 const ITEMS_PER_PAGE = 25
@@ -15,6 +16,7 @@ const AdvancesTable = ({ deals, payoutEvents, visibleColumns }) => {
   const [currentPage, setCurrentPage] = useState(1)
   const [editingDeal, setEditingDeal] = useState(null)
   const [payingDeal, setPayingDeal] = useState(null)
+  const [recordingDeal, setRecordingDeal] = useState(null)
   const [deletingDeal, setDeletingDeal] = useState(null)
   const { isAdmin } = useAuth()
   const { refetch } = useData()
@@ -192,7 +194,7 @@ const AdvancesTable = ({ deals, payoutEvents, visibleColumns }) => {
               <tr key={index} className="hover:bg-gray-50 transition-colors group">
                 {isAdmin && (
                   <td className="w-10 px-2 py-2.5 text-center">
-                    <DealActionsMenu deal={deal} onEdit={setEditingDeal} onMarkAsPaid={setPayingDeal} onDelete={setDeletingDeal} />
+                    <DealActionsMenu deal={deal} onEdit={setEditingDeal} onRecordPayment={setRecordingDeal} onMarkAsPaid={setPayingDeal} onDelete={setDeletingDeal} />
                   </td>
                 )}
                 {visibleColumns.state && (
@@ -392,6 +394,15 @@ const AdvancesTable = ({ deals, payoutEvents, visibleColumns }) => {
         <EditDealModal
           deal={editingDeal}
           onClose={() => setEditingDeal(null)}
+          onSuccess={() => { refetch?.() }}
+        />
+      )}
+
+      {recordingDeal && (
+        <RecordPaymentModal
+          deal={recordingDeal}
+          payoutEvents={payoutEvents}
+          onClose={() => setRecordingDeal(null)}
           onSuccess={() => { refetch?.() }}
         />
       )}

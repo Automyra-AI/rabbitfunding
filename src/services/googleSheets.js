@@ -351,6 +351,47 @@ export const markDealAsPaid = async (deal, payment) => {
   }
 }
 
+// Record a PARTIAL manual payment (Zelle / Wire / Check / Cash) toward a deal.
+// Unlike markDealAsPaid, this never changes the deal's Status and never applies a
+// discount — it only appends one settled manual row to Payout Events. The waterfall
+// (applyWaterfallVerification) then counts it toward Paid / Balance on the next fetch,
+// and flips the deal to PaidOff by itself once total paid reaches the payback.
+export const recordPartialPayment = async (deal, payment) => {
+  try {
+    const historyKeyId = `MANUAL-${Date.now()}`
+    const payload = {
+      action: 'recordPartialPayment',
+      historyKeyId,
+      deal: {
+        qbo_customer_id: deal.qbo_customer_id || '',
+        qbo_customer_name: deal.qbo_customer_name || '',
+        client_name: deal.client_name || '',
+        contract_id: deal.contract_id || '',
+        deal_id: deal.deal_id || '',
+        actum_merchant_id: deal.actum_merchant_id || ''
+      },
+      payment: {
+        amount: Number(payment.amount) || 0,
+        method: payment.method || 'Zelle',
+        note: payment.note || '',
+        date: payment.date || new Date().toISOString().slice(0, 10)
+      }
+    }
+
+    await fetch(APPS_SCRIPT_URL, {
+      method: 'POST',
+      mode: 'no-cors',
+      headers: { 'Content-Type': 'text/plain' },
+      body: JSON.stringify(payload)
+    })
+
+    return { success: true, historyKeyId }
+  } catch (error) {
+    console.error('Error recording partial payment:', error)
+    throw error
+  }
+}
+
 // Update a deal's core terms (loan amount, payback amount, origination amount,
 // per-transaction payment, funded date, payment frequency) via the Apps Script Web App.
 // Only the raw sheet-backed fields are editable here — Paid, Fee, Status, Progress and

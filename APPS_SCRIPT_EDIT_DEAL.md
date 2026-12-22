@@ -1,8 +1,11 @@
-# Apps Script — Full Script with "Edit Deal Terms" + "Add Deal" Handlers Added
+# Apps Script — Full Script with "Edit Deal Terms", "Add Deal" + "Record Partial Payment" Handlers Added
 
-This is your complete Apps Script, with two handlers wired in:
+This is your complete Apps Script, with three handlers wired in:
 - `updateDeal` — look for `// ── NEW: updateDeal ──` in `doPost` and `handleUpdateDeal` further down.
 - `addDeal` — look for `// ── NEW: addDeal ──` in `doPost` and `handleAddDeal` near the bottom.
+- `recordPartialPayment` — look for `// ── NEW: recordPartialPayment ──` in `doPost` and
+  `handleRecordPartialPayment` just above `doGet`. Appends one settled manual row to
+  📜 Payout Events for a partial off-platform payment; never changes the deal's Status.
 
 Everything else is untouched — same column mapping, same style as
 `handleDeleteDeal` / `markDealPaidInFull`.
@@ -415,6 +418,12 @@ function doPost(e) {
     }
     // ────────────────────────────────────────
 
+    // ── NEW: recordPartialPayment ────────────
+    if (data.action === 'recordPartialPayment') {
+      return handleRecordPartialPayment(data)
+    }
+    // ────────────────────────────────────────
+
     return ContentService
       .createTextOutput(JSON.stringify({ success: false, error: 'Unknown action' }))
       .setMimeType(ContentService.MimeType.JSON)
@@ -798,6 +807,93 @@ function handleAddDeal(data) {
     .setMimeType(ContentService.MimeType.JSON)
 }
 
+// ============================================
+// RECORD PARTIAL PAYMENT (Zelle / Wire / Check / Cash)
+// Appends ONE settled manual row to Payout Events for money received
+// off-platform. Unlike markDealPaidInFull it does NOT touch the Deals sheet:
+// no Status change, no discount. The React app's waterfall counts the row
+// toward Paid / Balance and marks the deal PaidOff by itself once the total
+// paid reaches the payback.
+// Duplicate guard: rejects a repeat of the same History KeyID, and the same
+// client + amount + date + method sent again within 2 minutes (double-click).
+// ============================================
+function handleRecordPartialPayment(data) {
+  const ss = SpreadsheetApp.getActiveSpreadsheet()
+  const payment = data.payment || {}
+  const deal = data.deal || {}
+  const amount = Math.round((Number(payment.amount) || 0) * 100) / 100
+
+  const json = (obj) => ContentService
+    .createTextOutput(JSON.stringify(obj))
+    .setMimeType(ContentService.MimeType.JSON)
+
+  if (amount <= 0) return json({ success: false, error: 'Amount must be greater than 0' })
+
+  const clientName = deal.qbo_customer_name || deal.client_name || ''
+  if (!clientName) return json({ success: false, error: 'Client name is required' })
+
+  const payoutSheet = ss.getSheetByName('📜 Payout Events') || ss.getSheetByName('Payout Events')
+  if (!payoutSheet) return json({ success: false, error: 'Payout Events sheet not found' })
+
+  const historyKeyId = data.historyKeyId || ('MANUAL-' + Date.now())
+  const methodLabel = 'Manual Partial - ' + (payment.method || 'Other') + (payment.note ? ' | ' + payment.note : '')
+
+  // "YYYY-MM-DD" -> local Date built from components (avoids UTC day-shift)
+  let paidOn = new Date()
+  if (payment.date) {
+    const parts = String(payment.date).split('-')
+    paidOn = new Date(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2]), 5, 0)
+  }
+  const txDate = Utilities.formatDate(paidOn, Session.getScriptTimeZone(), 'MMM dd, yyyy hh:mm a')
+
+  // Lock so two near-simultaneous requests can't both pass the duplicate check
+  const lock = LockService.getScriptLock()
+  lock.waitLock(10000)
+  try {
+    const rows = payoutSheet.getDataRange().getValues()
+    const nowMs = Date.now()
+    const key = clientName.toLowerCase().trim()
+    for (let i = 1; i < rows.length; i++) {
+      const rowId = String(rows[i][0] || '').trim()                    // A History KeyID
+      if (rowId === historyKeyId) return json({ success: true, duplicate: true, historyKeyId })
+      if (!rowId.startsWith('MANUAL-')) continue
+      const createdMs = Number(rowId.replace('MANUAL-', '')) || 0
+      if (nowMs - createdMs > 2 * 60 * 1000) continue
+      const sameClient = String(rows[i][4] || '').toLowerCase().trim() === key   // E Client Name
+      const sameAmount = Math.abs((Number(rows[i][5]) || 0) - amount) < 0.005      // F Amount
+      const sameMethod = String(rows[i][12] || '') === methodLabel                  // M Match Method
+      if (sameClient && sameAmount && sameMethod) {
+        return json({ success: false, duplicate: true, error: 'Same payment was recorded less than 2 minutes ago' })
+      }
+    }
+
+    payoutSheet.appendRow([
+      historyKeyId,                 // A  History KeyID
+      deal.contract_id || '',       // B  Order ID
+      '',                           // C  SubID
+      deal.actum_merchant_id || '', // D  Consumer Unique ID
+      clientName,                   // E  Client Name
+      amount,                       // F  Amount
+      '',                           // G  Principal Applied (waterfall fills)
+      '',                           // H  Fee Applied (waterfall fills)
+      txDate,                       // I  Transaction Date
+      txDate,                       // J  Processed Date
+      '',                           // K
+      '',                           // L
+      methodLabel,                  // M  Match Method
+      '',                           // N
+      '',                           // O
+      'Debit',                      // P  Transaction Type
+      '',                           // Q  Reference Key ID (MUST be empty)
+      'settled'                     // R  Manual Status Override
+    ])
+  } finally {
+    lock.releaseLock()
+  }
+
+  return json({ success: true, historyKeyId })
+}
+
 function doGet(e) {
   return ContentService
     .createTextOutput(JSON.stringify({ status: 'ok' }))
@@ -814,6 +910,15 @@ function doGet(e) {
    - **Syndicated** column reflects the new Loan Amount.
    - **Factor**, **Origination Fee**, **Payback**, **Balance**, **Progress**, **Est. Payoff** all recompute to match.
 5. Open the spreadsheet directly and confirm the 💼 Deals row's columns D/F/G/S/W/X were updated.
+
+### Record Partial Payment
+
+1. Log in as an admin user. Go to **Advances** → `⋮` Actions on an Active deal → **Record Partial Payment**.
+2. Enter an amount smaller than the Remaining balance (e.g. $500), pick a method and date → **Record Payment**.
+3. Within ~60s or after a manual refresh: the deal's **Paid** goes up by $500, **Balance** goes down by $500, and the Status stays **Active**.
+4. In 📜 Payout Events there is one new row: `MANUAL-…`, Amount 500, Match Method `Manual Partial - Zelle`, Transaction Type `Debit`, column R `settled`.
+5. Open the modal again with the same amount and date — it shows the "already recorded" warning and won't submit until you tick the confirmation box.
+6. Record a payment equal to the full Remaining balance — the deal flips to **PaidOff** on the next refresh.
 
 ### Add Deal
 
